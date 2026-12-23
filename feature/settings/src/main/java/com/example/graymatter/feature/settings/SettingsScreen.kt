@@ -20,7 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.graymatter.android.preferences.AppLanguage
 import com.example.graymatter.android.preferences.AppPreferences
+import com.example.graymatter.android.ui.i18n.LocalAppStrings
 import com.example.graymatter.android.ui.theme.GrayMatterTheme
 import com.example.graymatter.android.ui.theme.GrayMatterColors
 import com.example.graymatter.android.ui.components.TutorialOverlay
@@ -30,24 +33,23 @@ fun SettingsScreen(
     onNavigateToTemplates: () -> Unit,
     onNavigateToRecentlyDeleted: () -> Unit,
     onNavigateToLookups: () -> Unit,
-    onNavigateToBackupSettings: () -> Unit = {},
-    onNavigateToSecuritySettings: () -> Unit = {},
+    onNavigateToSecurityBackup: () -> Unit = {},
+    onNavigateToBackupSettings: () -> Unit = onNavigateToSecurityBackup,
+    onNavigateToSecuritySettings: () -> Unit = onNavigateToSecurityBackup,
     onNavigateToAppearanceSettings: () -> Unit = {},
+    onNavigateToLanguageSettings: () -> Unit = {},
     onNavigateToTags: () -> Unit = {},
     onBackClick: () -> Unit,
     onExportLibrary: (android.net.Uri) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showTutorial by remember { mutableStateOf(false) }
-
-    val exportLibraryLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
-        onResult = { uri -> uri?.let { onExportLibrary(it) } }
-    )
     var showSearchEngineDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val appPreferences = remember { AppPreferences.getInstance(context) }
     var currentUrl by remember { mutableStateOf(appPreferences.lookupUrl) }
+    val selectedLanguage by appPreferences.languageState.collectAsStateWithLifecycle()
+    val strings = LocalAppStrings.current
 
     Box(
         modifier = modifier
@@ -59,14 +61,14 @@ fun SettingsScreen(
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             item {
-                SettingsHeader(onBackClick)
+                SettingsHeader(strings.settings, strings.back, onBackClick)
             }
 
             item {
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 Text(
-                    text = "Management",
+                    text = strings.management,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = GrayMatterTheme.colors.textSecondary,
                     modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp)
@@ -74,34 +76,34 @@ fun SettingsScreen(
 
                 SettingsButton(
                     icon = Icons.AutoMirrored.Filled.ListAlt,
-                    title = "Template Management",
+                    title = strings.templateManagement,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = onNavigateToTemplates
                 )
                 SettingsButton(
                     icon = Icons.Default.Search,
-                    title = "Lookup Management",
+                    title = strings.lookupManagement,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = onNavigateToLookups
                 )
                 
                 SettingsButton(
                     icon = Icons.Default.Style,
-                    title = "Tag Management",
+                    title = strings.tagManagement,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = onNavigateToTags
                 )
                 
                 SettingsButton(
                     icon = Icons.Default.Public,
-                    title = "Lookup Search Engine",
+                    title = strings.lookupSearchEngine,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = { showSearchEngineDialog = true }
                 )
                 
                 SettingsButton(
                     icon = Icons.Default.School,
-                    title = "Replay Tutorial",
+                    title = strings.replayTutorial,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = { showTutorial = true }
                 )
@@ -109,47 +111,45 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 Text(
-                    text = "System",
+                    text = strings.system,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = GrayMatterTheme.colors.textSecondary,
                     modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp)
                 )
 
                 SettingsButton(
-                    icon = Icons.Default.Download,
-                    title = "Download your data",
-                    tint = GrayMatterTheme.colors.primary,
-                    onClick = { exportLibraryLauncher.launch("Relatrix_Library.zip") }
-                )
-                SettingsButton(
-                    icon = Icons.Default.Restore,
-                    title = "Recently Deleted",
-                    tint = GrayMatterTheme.colors.primary,
-                    onClick = onNavigateToRecentlyDeleted
-                )
-                SettingsButton(
-                    icon = Icons.Default.Backup,
-                    title = "Backup",
-                    tint = GrayMatterTheme.colors.primary,
-                    onClick = onNavigateToBackupSettings
-                )
-                SettingsButton(
                     icon = Icons.Outlined.Security,
-                    title = "Security",
+                    title = strings.securityAndBackup,
+                    subtitle = strings.securityAndBackupSubtitle,
                     tint = GrayMatterTheme.colors.primary,
-                    onClick = onNavigateToSecuritySettings
+                    onClick = onNavigateToSecurityBackup
+                )
+                SettingsButton(
+                    icon = Icons.Default.Language,
+                    title = strings.interfaceLanguage,
+                    subtitle = if (selectedLanguage == AppLanguage.SYSTEM) strings.systemDefault else selectedLanguage.nativeName,
+                    tint = GrayMatterTheme.colors.primary,
+                    onClick = onNavigateToLanguageSettings
                 )
                 SettingsButton(
                     icon = Icons.Default.Palette,
-                    title = "Appearance",
+                    title = strings.appearance,
+                    subtitle = strings.appearanceSubtitle,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = onNavigateToAppearanceSettings
+                )
+                SettingsButton(
+                    icon = Icons.Default.Restore,
+                    title = strings.recentlyDeleted,
+                    subtitle = strings.recentlyDeletedSubtitle,
+                    tint = GrayMatterTheme.colors.primary,
+                    onClick = onNavigateToRecentlyDeleted
                 )
                 
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 Text(
-                    text = "Support",
+                    text = strings.support,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = GrayMatterTheme.colors.textSecondary,
                     modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp)
@@ -157,7 +157,7 @@ fun SettingsScreen(
 
                 SettingsButton(
                     icon = Icons.Default.Mail,
-                    title = "Get in Touch",
+                    title = strings.getInTouch,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = {
                         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://saadibra.mooo.com/contact/"))
@@ -166,7 +166,7 @@ fun SettingsScreen(
                 )
                 SettingsButton(
                     icon = Icons.Default.BugReport,
-                    title = "Help Us Improve",
+                    title = strings.helpUsImprove,
                     tint = GrayMatterTheme.colors.primary,
                     onClick = {
                         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/saad-ibra/gray-matter/issues"))
@@ -270,7 +270,13 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsButton(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, tint: androidx.compose.ui.graphics.Color = GrayMatterTheme.colors.primary, onClick: () -> Unit) {
+private fun SettingsButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String? = null,
+    tint: androidx.compose.ui.graphics.Color = GrayMatterTheme.colors.primary,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -286,14 +292,24 @@ private fun SettingsButton(icon: androidx.compose.ui.graphics.vector.ImageVector
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = GrayMatterTheme.colors.textPrimary
-                )
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = GrayMatterTheme.colors.textPrimary
+                    )
+                    if (subtitle != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GrayMatterTheme.colors.neutral500
+                        )
+                    }
+                }
             }
             Icon(Icons.Default.ChevronRight, null, tint = GrayMatterTheme.colors.neutral700)
         }
@@ -301,7 +317,7 @@ private fun SettingsButton(icon: androidx.compose.ui.graphics.vector.ImageVector
 }
 
 @Composable
-private fun SettingsHeader(onBackClick: () -> Unit) {
+private fun SettingsHeader(title: String, backLabel: String, onBackClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -320,12 +336,12 @@ private fun SettingsHeader(onBackClick: () -> Unit) {
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = backLabel,
                 tint = GrayMatterTheme.colors.textPrimary
             )
         }
         Text(
-            text = "Settings",
+            text = title,
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = GrayMatterTheme.colors.textPrimary
         )

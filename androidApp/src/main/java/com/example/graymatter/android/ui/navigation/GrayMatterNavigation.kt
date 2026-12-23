@@ -337,17 +337,35 @@ fun GrayMatterNavigation(
                 onNavigateToLookups = {
                     navController.navigate(NavigationDestination.Lookups.route)
                 },
+                onNavigateToSecurityBackup = {
+                    navController.navigate(NavigationDestination.SecurityBackupSettings.route)
+                },
                 onNavigateToBackupSettings = {
-                    navController.navigate(NavigationDestination.BackupSettings.route)
+                    navController.navigate(NavigationDestination.SecurityBackupSettings.route)
                 },
                 onNavigateToSecuritySettings = {
-                    navController.navigate(NavigationDestination.SecuritySettings.route)
+                    navController.navigate(NavigationDestination.SecurityBackupSettings.route)
                 },
                 onNavigateToAppearanceSettings = {
                     navController.navigate(NavigationDestination.AppearanceSettings.route)
                 },
+                onNavigateToLanguageSettings = {
+                    navController.navigate(NavigationDestination.LanguageSettings.route)
+                },
                 onNavigateToTags = {
                     navController.navigate(NavigationDestination.TagManagement.route)
+                },
+                onExportLibrary = { uri ->
+                    coroutineScope.launch {
+                        android.widget.Toast.makeText(context, "Exporting library...", android.widget.Toast.LENGTH_SHORT).show()
+                        val exportManager = org.koin.java.KoinJavaComponent.getKoin().get<com.example.graymatter.android.export.LibraryExportManager>()
+                        val result = exportManager.exportLibraryToZip(context, uri)
+                        if (result.isSuccess) {
+                            android.widget.Toast.makeText(context, "Library exported successfully!", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Export failed: ${result.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 },
                 onBackClick = { navController.popBackStack() }
             )
@@ -1097,24 +1115,85 @@ fun GrayMatterNavigation(
             )
         }
 
-        // Backup & Security Settings Screen
+        // Combined Security & Back up Settings Screen
         composable(
-            route = NavigationDestination.BackupSettings.route
+            route = NavigationDestination.SecurityBackupSettings.route
         ) {
+            val securityViewModel: com.example.graymatter.feature.settings.SecurityViewModel = koinViewModel()
             val backupViewModel: com.example.graymatter.feature.settings.BackupViewModel = koinViewModel()
-            com.example.graymatter.feature.settings.BackupSettingsScreen(
-                viewModel = backupViewModel,
+            com.example.graymatter.feature.settings.SecurityBackupScreen(
+                securityViewModel = securityViewModel,
+                backupViewModel = backupViewModel,
+                onExportLibrary = { uri ->
+                    coroutineScope.launch {
+                        android.widget.Toast.makeText(context, "Exporting library (unencrypted)...", android.widget.Toast.LENGTH_SHORT).show()
+                        val exportManager = org.koin.java.KoinJavaComponent.getKoin().get<com.example.graymatter.android.export.LibraryExportManager>()
+                        val result = exportManager.exportLibraryToZip(context, uri)
+                        if (result.isSuccess) {
+                            android.widget.Toast.makeText(context, "Library exported successfully!", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Export failed: ${result.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
                 onBackClick = { navController.popBackStack() }
             )
         }
 
-        // Security Settings Screen
+        // Legacy routes redirected cleanly to combined Security & Back up screen
+        composable(
+            route = NavigationDestination.BackupSettings.route
+        ) {
+            val securityViewModel: com.example.graymatter.feature.settings.SecurityViewModel = koinViewModel()
+            val backupViewModel: com.example.graymatter.feature.settings.BackupViewModel = koinViewModel()
+            com.example.graymatter.feature.settings.SecurityBackupScreen(
+                securityViewModel = securityViewModel,
+                backupViewModel = backupViewModel,
+                onExportLibrary = { uri ->
+                    coroutineScope.launch {
+                        android.widget.Toast.makeText(context, "Exporting library (unencrypted)...", android.widget.Toast.LENGTH_SHORT).show()
+                        val exportManager = org.koin.java.KoinJavaComponent.getKoin().get<com.example.graymatter.android.export.LibraryExportManager>()
+                        val result = exportManager.exportLibraryToZip(context, uri)
+                        if (result.isSuccess) {
+                            android.widget.Toast.makeText(context, "Library exported successfully!", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Export failed: ${result.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                onBackClick = { navController.popBackStack() }
+            )
+        }
+
         composable(
             route = NavigationDestination.SecuritySettings.route
         ) {
             val securityViewModel: com.example.graymatter.feature.settings.SecurityViewModel = koinViewModel()
-            com.example.graymatter.feature.settings.SecuritySettingsScreen(
-                viewModel = securityViewModel,
+            val backupViewModel: com.example.graymatter.feature.settings.BackupViewModel = koinViewModel()
+            com.example.graymatter.feature.settings.SecurityBackupScreen(
+                securityViewModel = securityViewModel,
+                backupViewModel = backupViewModel,
+                onExportLibrary = { uri ->
+                    coroutineScope.launch {
+                        android.widget.Toast.makeText(context, "Exporting library (unencrypted)...", android.widget.Toast.LENGTH_SHORT).show()
+                        val exportManager = org.koin.java.KoinJavaComponent.getKoin().get<com.example.graymatter.android.export.LibraryExportManager>()
+                        val result = exportManager.exportLibraryToZip(context, uri)
+                        if (result.isSuccess) {
+                            android.widget.Toast.makeText(context, "Library exported successfully!", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Export failed: ${result.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                onBackClick = { navController.popBackStack() }
+            )
+        }
+
+        // Interface Language Settings Screen
+        composable(
+            route = NavigationDestination.LanguageSettings.route
+        ) {
+            com.example.graymatter.feature.settings.LanguageSettingsScreen(
                 onBackClick = { navController.popBackStack() }
             )
         }

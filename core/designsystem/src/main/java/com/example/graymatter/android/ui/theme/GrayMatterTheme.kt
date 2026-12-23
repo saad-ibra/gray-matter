@@ -6,6 +6,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.graymatter.android.ui.i18n.AppStrings
+import com.example.graymatter.android.ui.i18n.LocalAppStrings
+import com.example.graymatter.android.ui.i18n.englishStrings
 
 /**
  * Dark color scheme matching the Gray Matter design.
@@ -84,13 +89,18 @@ object GrayMatterTheme {
 @Composable
 fun GrayMatterTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    strings: AppStrings = englishStrings,
+    isRtl: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val gmColors = if (darkTheme) darkGrayMatterColors() else lightGrayMatterColors()
+    val layoutDirection = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     
     CompositionLocalProvider(
-        LocalGrayMatterThemeColors provides gmColors
+        LocalGrayMatterThemeColors provides gmColors,
+        LocalAppStrings provides strings,
+        LocalLayoutDirection provides layoutDirection
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

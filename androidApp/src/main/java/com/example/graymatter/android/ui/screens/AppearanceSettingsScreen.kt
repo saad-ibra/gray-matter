@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.graymatter.android.preferences.AppPreferences
 import com.example.graymatter.android.preferences.AppTheme
+import com.example.graymatter.android.ui.i18n.LocalAppStrings
 import com.example.graymatter.android.ui.theme.GrayMatterTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -38,13 +39,14 @@ fun AppearanceSettingsScreen(
     val appPreferences = AppPreferences.getInstance(context)
     val currentTheme by appPreferences.themeState.collectAsStateWithLifecycle()
     val keepScreenAwake by appPreferences.keepScreenAwakeState.collectAsStateWithLifecycle()
+    val strings = LocalAppStrings.current
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        "Appearance",
+                        strings.appearance,
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             color = GrayMatterTheme.colors.textPrimary
@@ -55,7 +57,7 @@ fun AppearanceSettingsScreen(
                     IconButton(onClick = onBackClick) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = strings.back,
                             tint = GrayMatterTheme.colors.textPrimary
                         )
                     }
@@ -78,7 +80,7 @@ fun AppearanceSettingsScreen(
             // Theme Section
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    "Theme",
+                    strings.theme,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         color = GrayMatterTheme.colors.textSecondary
@@ -91,21 +93,21 @@ fun AppearanceSettingsScreen(
                 ) {
                     ThemeOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "Light",
+                        title = strings.light,
                         icon = Icons.Default.LightMode,
                         isSelected = currentTheme == AppTheme.LIGHT,
                         onClick = { appPreferences.appTheme = AppTheme.LIGHT }
                     )
                     ThemeOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "Dark",
+                        title = strings.dark,
                         icon = Icons.Default.DarkMode,
                         isSelected = currentTheme == AppTheme.DARK,
                         onClick = { appPreferences.appTheme = AppTheme.DARK }
                     )
                     ThemeOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "System",
+                        title = strings.system,
                         icon = Icons.Default.SettingsSuggest,
                         isSelected = currentTheme == AppTheme.SYSTEM,
                         onClick = { appPreferences.appTheme = AppTheme.SYSTEM }
@@ -118,7 +120,7 @@ fun AppearanceSettingsScreen(
             // Display Section
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    "Display",
+                    strings.display,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         color = GrayMatterTheme.colors.textSecondary
@@ -137,7 +139,7 @@ fun AppearanceSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Keep Screen Awake",
+                            strings.keepScreenAwake,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontWeight = FontWeight.Medium,
                                 color = GrayMatterTheme.colors.textPrimary
@@ -145,7 +147,7 @@ fun AppearanceSettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Prevent the device from sleeping while using the app",
+                            strings.keepScreenAwakeSubtitle,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 color = GrayMatterTheme.colors.textSecondary
                             )

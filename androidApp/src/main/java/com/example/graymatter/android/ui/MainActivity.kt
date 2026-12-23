@@ -15,8 +15,10 @@ import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.example.graymatter.android.preferences.AppLanguage
 import com.example.graymatter.android.preferences.AppPreferences
 import com.example.graymatter.android.preferences.AppTheme
+import com.example.graymatter.android.ui.i18n.stringsForLanguage
 import com.example.graymatter.android.security.BiometricAuthManager
 import com.example.graymatter.android.security.SecurityPreferences
 import com.example.graymatter.android.ui.screens.BiometricLockScreen
@@ -106,8 +108,21 @@ class MainActivity : FragmentActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             
+            // ── Language ───────────────────────────────────────────────
+            val selectedLanguage by appPreferences.languageState.collectAsStateWithLifecycle()
+            val effectiveLanguage = if (selectedLanguage == AppLanguage.SYSTEM) {
+                appPreferences.resolveEffectiveLanguage(this@MainActivity)
+            } else {
+                selectedLanguage
+            }
+            val appStrings = stringsForLanguage(effectiveLanguage.tag)
+
             // ── App Content ────────────────────────────────────────────
-            GrayMatterTheme(darkTheme = darkTheme) {
+            GrayMatterTheme(
+                darkTheme = darkTheme,
+                strings = appStrings,
+                isRtl = effectiveLanguage.isRtl
+            ) {
                 val isAppLockEnabled by securityPreferences.appLockState.collectAsStateWithLifecycle()
                 val isUnlocked by biometricAuthManager.isUnlocked.collectAsStateWithLifecycle()
                 
