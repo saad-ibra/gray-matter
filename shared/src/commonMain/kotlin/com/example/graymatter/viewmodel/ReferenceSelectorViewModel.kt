@@ -171,8 +171,10 @@ class ReferenceSelectorViewModel(
     private fun buildSearchResults(query: String, tab: ReferenceTab, result: MutableList<ReferenceSelectorItem>) {
         // 1. Match Topics
         if (tab == ReferenceTab.ALL || tab == ReferenceTab.TOPICS) {
+            val topicMap = allTopics.associateBy { it.id }
             allTopics.filter { it.name.lowercase().contains(query) }.forEach { topic ->
-                result.add(ReferenceSelectorItem.TopicItem(topic.id, topic.name, false, checkedStateMap[topic.id] ?: false))
+                val parentContext = topic.parentId?.let { topicMap[it]?.name }
+                result.add(ReferenceSelectorItem.TopicItem(topic.id, topic.name, false, checkedStateMap[topic.id] ?: false, parentContext = parentContext))
             }
         }
 
@@ -225,18 +227,11 @@ class ReferenceSelectorViewModel(
     private fun buildTreeStructure(tab: ReferenceTab, result: MutableList<ReferenceSelectorItem>) {
         when (tab) {
             ReferenceTab.ALL, ReferenceTab.TOPICS -> {
-                for (topic in allTopics) {
-                    val isExpanded = expandedStateMap[topic.id] ?: false
-                    val isChecked = checkedStateMap[topic.id] ?: false
-                    result.add(ReferenceSelectorItem.TopicItem(topic.id, topic.name, isExpanded, isChecked))
-                    
-                    if (isExpanded) {
-                        val topicResourceIds = allResourceEntries.filter { it.topicId == topic.id }.map { it.resourceId }.toSet()
-                        val topicResources = allResources.filter { it.id in topicResourceIds }
-                        for (res in topicResources) {
-                            addResourceWithDetails(res, 1, result)
-                        }
-                    }
+                val topicIds = allTopics.map { it.id }.toSet()
+                val rootTopics = allTopics.filter { it.parentId == null || it.parentId !in topicIds }
+                val visited = mutableSetOf<String>()
+                for (topic in rootTopics) {
+                    addTopicWithChildren(topic, 0, result, visited)
                 }
                 
                 if (tab == ReferenceTab.ALL) {
@@ -273,6 +268,30 @@ class ReferenceSelectorViewModel(
                         parentContext = resource?.title
                     ))
                 }
+            }
+        }
+    }
+
+    private fun addTopicWithChildren(
+        topic: Topic,
+        indent: Int,
+        result: MutableList<ReferenceSelectorItem>,
+        visited: MutableSet<String>
+    ) {
+        if (!visited.add(topic.id)) return
+        val isExpanded = expandedStateMap[topic.id] ?: false
+        val isChecked = checkedStateMap[topic.id] ?: false
+        result.add(ReferenceSelectorItem.TopicItem(topic.id, topic.name, isExpanded, isChecked, indentLevel = indent))
+
+        if (isExpanded) {
+            val childTopics = allTopics.filter { it.parentId == topic.id }
+            for (child in childTopics) {
+                addTopicWithChildren(child, indent + 1, result, visited)
+            }
+            val topicResourceIds = allResourceEntries.filter { it.topicId == topic.id }.map { it.resourceId }.toSet()
+            val topicResources = allResources.filter { it.id in topicResourceIds }
+            for (res in topicResources) {
+                addResourceWithDetails(res, indent + 1, result)
             }
         }
     }

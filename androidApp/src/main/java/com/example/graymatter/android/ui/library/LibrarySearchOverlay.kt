@@ -426,7 +426,7 @@ private fun SearchResultsList(
                                 snippet = if (result.topic.notes?.isNotEmpty() == true)
                                     result.topic.notes?.take(100) ?: "" else "${result.topic.resourceCount} resources",
                                 query = query,
-                                badge = null,
+                                badge = result.parentPath,
                                 onClick = {
                                     onDismiss()
                                     onNavigateToTopic(result.topic.id)

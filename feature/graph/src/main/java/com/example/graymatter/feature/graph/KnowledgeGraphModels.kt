@@ -21,11 +21,12 @@ data class GraphNode(
     var radius: Float = 20f,
     var isPinned: Boolean = false, // e.g. when being dragged
     var color: String? = null,
-    // Hierarchy: parent references for breadcrumb display
+    // Hierarchy: parent references for breadcrumb display & nesting depth
     val parentTopicId: String? = null,
     val parentTopicLabel: String? = null,
     val parentResourceId: String? = null,
-    val parentResourceLabel: String? = null
+    val parentResourceLabel: String? = null,
+    val depth: Int = 0
 ) {
     // Helper to calculate distance to another point
     fun distanceTo(otherX: Float, otherY: Float): Float {
@@ -92,6 +93,7 @@ private class Octree {
     fun build(
         px: FloatArray, py: FloatArray, pz: FloatArray,
         nodeTypes: Array<NodeType>,
+        depths: IntArray,
         count: Int
     ) {
         if (count == 0) { root = null; return }
@@ -113,12 +115,12 @@ private class Octree {
 
         root = OctreeNode(cx, cy, cz, halfSize)
         for (i in 0 until count) {
-            insert(root!!, i, px[i], py[i], pz[i], repulsionMultiplierFor(nodeTypes[i]), 0)
+            insert(root!!, i, px[i], py[i], pz[i], repulsionMultiplierFor(nodeTypes[i], depths[i]), 0)
         }
     }
 
-    private fun repulsionMultiplierFor(type: NodeType): Float = when (type) {
-        NodeType.TOPIC -> 25f  // highest — they'll be multiplied with the target's multiplier
+    private fun repulsionMultiplierFor(type: NodeType, depth: Int): Float = when (type) {
+        NodeType.TOPIC -> if (depth == 0) 25f else 12f
         NodeType.RESOURCE -> 8f
         else -> 4f
     }
@@ -196,16 +198,17 @@ private class Octree {
         idx: Int,
         nodePx: Float, nodePy: Float, nodePz: Float,
         nodeType: NodeType,
+        nodeDepth: Int,
         nodeRadius: Float,
         nodeDegree: Int,
         baseRepulsion: Float,
         theta: Float,
         outFx: FloatArray, outFy: FloatArray, outFz: FloatArray,
-        allRadii: FloatArray, allTypes: Array<NodeType>, allDegrees: IntArray
+        allRadii: FloatArray, allTypes: Array<NodeType>, allDepths: IntArray, allDegrees: IntArray
     ) {
         val r = root ?: return
-        walkForce(r, idx, nodePx, nodePy, nodePz, nodeType, nodeRadius, nodeDegree,
-            baseRepulsion, theta, outFx, outFy, outFz, allRadii, allTypes, allDegrees)
+        walkForce(r, idx, nodePx, nodePy, nodePz, nodeType, nodeDepth, nodeRadius, nodeDegree,
+            baseRepulsion, theta, outFx, outFy, outFz, allRadii, allTypes, allDepths, allDegrees)
     }
 
     private fun walkForce(
@@ -213,12 +216,13 @@ private class Octree {
         idx: Int,
         nodePx: Float, nodePy: Float, nodePz: Float,
         nodeType: NodeType,
+        nodeDepth: Int,
         nodeRadius: Float,
         nodeDegree: Int,
         baseRepulsion: Float,
         theta: Float,
         outFx: FloatArray, outFy: FloatArray, outFz: FloatArray,
-        allRadii: FloatArray, allTypes: Array<NodeType>, allDegrees: IntArray
+        allRadii: FloatArray, allTypes: Array<NodeType>, allDepths: IntArray, allDegrees: IntArray
     ) {
         if (cell.mass == 0) return
 
@@ -226,9 +230,9 @@ private class Octree {
         if (cell.mass == 1 && cell.singleNodeIdx >= 0) {
             if (cell.singleNodeIdx == idx) return // skip self
             applyRepulsion(
-                idx, nodePx, nodePy, nodePz, nodeType, nodeRadius, nodeDegree,
+                idx, nodePx, nodePy, nodePz, nodeType, nodeDepth, nodeRadius, nodeDegree,
                 cell.comX, cell.comY, cell.comZ,
-                cell.singleNodeIdx, allRadii, allTypes, allDegrees,
+                cell.singleNodeIdx, allRadii, allTypes, allDepths, allDegrees,
                 baseRepulsion, 1,
                 outFx, outFy, outFz
             )
@@ -245,7 +249,7 @@ private class Octree {
         if (cellSize * cellSize / distSq < theta * theta) {
             // Treat entire cell as a pseudo-node at its center-of-mass
             applyRepulsionApprox(
-                idx, nodePx, nodePy, nodePz, nodeType, nodeDegree,
+                idx, nodePx, nodePy, nodePz, nodeType, nodeDepth, nodeDegree,
                 cell.comX, cell.comY, cell.comZ,
                 cell.mass, cell.maxRepulsionMultiplier,
                 baseRepulsion, outFx, outFy, outFz
@@ -257,8 +261,8 @@ private class Octree {
         val children = cell.children ?: return
         for (i in 0 until 8) {
             children[i]?.let {
-                walkForce(it, idx, nodePx, nodePy, nodePz, nodeType, nodeRadius, nodeDegree,
-                    baseRepulsion, theta, outFx, outFy, outFz, allRadii, allTypes, allDegrees)
+                walkForce(it, idx, nodePx, nodePy, nodePz, nodeType, nodeDepth, nodeRadius, nodeDegree,
+                    baseRepulsion, theta, outFx, outFy, outFz, allRadii, allTypes, allDepths, allDegrees)
             }
         }
     }
@@ -266,13 +270,14 @@ private class Octree {
     /** Exact pairwise repulsion — preserves all type-specific multipliers and collision padding */
     private fun applyRepulsion(
         idx: Int,
-        px1: Float, py1: Float, pz1: Float, type1: NodeType, radius1: Float, degree1: Int,
+        px1: Float, py1: Float, pz1: Float, type1: NodeType, depth1: Int, radius1: Float, degree1: Int,
         px2: Float, py2: Float, pz2: Float,
-        otherIdx: Int, allRadii: FloatArray, allTypes: Array<NodeType>, allDegrees: IntArray,
+        otherIdx: Int, allRadii: FloatArray, allTypes: Array<NodeType>, allDepths: IntArray, allDegrees: IntArray,
         baseRepulsion: Float, mass: Int,
         outFx: FloatArray, outFy: FloatArray, outFz: FloatArray
     ) {
         val type2 = allTypes[otherIdx]
+        val depth2 = allDepths[otherIdx]
         val radius2 = allRadii[otherIdx]
         val degree2 = allDegrees[otherIdx]
 
@@ -287,9 +292,10 @@ private class Octree {
         var currentRepulsion = baseRepulsion * repulsionScale
         val isTopicVsResource = (type1 == NodeType.TOPIC && type2 == NodeType.RESOURCE) ||
                 (type1 == NodeType.RESOURCE && type2 == NodeType.TOPIC)
+        val isNestedTopicPair = (type1 == NodeType.TOPIC && type2 == NodeType.TOPIC && (depth1 > 0 || depth2 > 0))
 
         if (type1 == NodeType.TOPIC && type2 == NodeType.TOPIC) {
-            currentRepulsion *= 25f
+            currentRepulsion *= if (depth1 == 0 && depth2 == 0) 25f else 12f
         } else if (isTopicVsResource) {
             currentRepulsion *= 8f
         } else if (type1 != NodeType.TOPIC && type1 != NodeType.RESOURCE) {
@@ -298,7 +304,9 @@ private class Octree {
 
         var minDistance = radius1 + radius2 + 45f
         minDistance *= (1f + (maxDeg * 0.05f).coerceAtMost(2f)) // Scale minimum distance slightly
-        if (isTopicVsResource) {
+        if (isNestedTopicPair) {
+            minDistance *= 1.6f
+        } else if (isTopicVsResource) {
             minDistance *= 1.5f // Ensure Topic-Resource distance is visibly larger than Resource-Opinion
         }
         if (distSq < minDistance * minDistance) {
@@ -319,7 +327,7 @@ private class Octree {
     /** Approximate repulsion for distant clusters — uses max multiplier conservatively */
     private fun applyRepulsionApprox(
         idx: Int,
-        px1: Float, py1: Float, pz1: Float, type1: NodeType, degree1: Int,
+        px1: Float, py1: Float, pz1: Float, type1: NodeType, depth1: Int, degree1: Int,
         comX: Float, comY: Float, comZ: Float,
         mass: Int, clusterMaxMul: Float,
         baseRepulsion: Float,
@@ -332,11 +340,7 @@ private class Octree {
         if (distSq < 100f) distSq = 100f
 
         // Use conservative multiplier: max of this node's type multiplier and the cluster's max
-        val selfMul = when {
-            type1 == NodeType.TOPIC -> 25f
-            type1 == NodeType.RESOURCE -> 8f
-            else -> 4f
-        }
+        val selfMul = repulsionMultiplierFor(type1, depth1)
         // Geometric mean gives a reasonable approximation of the pairwise interaction
         val effectiveMul = sqrt(selfMul * clusterMaxMul)
         val repulsionScale = 1f + (degree1 * 0.15f).coerceAtMost(8f)
@@ -381,6 +385,7 @@ class ForceSimulator(
     private var radii = FloatArray(0)
     private var pinned = BooleanArray(0)
     private var types = arrayOf<NodeType>()
+    private var depths = IntArray(0)
     private var degrees = IntArray(0)
 
     // ── Force accumulation scratch arrays ──
@@ -447,6 +452,7 @@ class ForceSimulator(
             radii = FloatArray(count)
             pinned = BooleanArray(count)
             types = Array(count) { NodeType.TOPIC }
+            depths = IntArray(count)
             degrees = IntArray(count)
             fx = FloatArray(count)
             fy = FloatArray(count)
@@ -460,6 +466,7 @@ class ForceSimulator(
             radii[i] = n.radius
             pinned[i] = n.isPinned
             types[i] = n.type
+            depths[i] = n.depth
             nodeIndex[n.id] = i
             degrees[i] = 0
         }
@@ -497,15 +504,15 @@ class ForceSimulator(
         }
 
         // ── 1. Barnes-Hut repulsion O(N log N) ──
-        octree.build(px, py, pz, types, count)
+        octree.build(px, py, pz, types, depths, count)
         for (i in 0 until count) {
             if (pinned[i]) continue
             octree.calculateForce(
                 i, px[i], py[i], pz[i],
-                types[i], radii[i], degrees[i],
+                types[i], depths[i], radii[i], degrees[i],
                 repulsionStrength, theta,
                 fx, fy, fz,
-                radii, types, degrees
+                radii, types, depths, degrees
             )
         }
         
@@ -519,15 +526,19 @@ class ForceSimulator(
             val dz = pz[i2] - pz[i1]
             val dist = max(sqrt(dx * dx + dy * dy + dz * dz), 1f)
             
+            val isTopicVsTopic = types[i1] == NodeType.TOPIC && types[i2] == NodeType.TOPIC
             val isTopicVsResource = (types[i1] == NodeType.TOPIC && types[i2] == NodeType.RESOURCE) || 
                                    (types[i1] == NodeType.RESOURCE && types[i2] == NodeType.TOPIC)
             
             val maxDeg = maxOf(degrees[i1], degrees[i2])
             val lengthScale = 1f + (maxDeg * 0.05f).coerceAtMost(2.5f)
             
-            // Topic-Resource connections use a larger baseline to visually separate hierarchy tiers
-            // 1.8x keeps them clearly distinct from Resource-Opinion (1.0x) without pushing them off-screen
-            val effectiveSpringLength = if (isTopicVsResource) springLength * 1.8f * lengthScale else springLength * lengthScale
+            // Topic-Topic (2.1x) > Topic-Resource (1.8x) > Resource-Opinion (1.0x)
+            val effectiveSpringLength = when {
+                isTopicVsTopic -> springLength * 2.1f * lengthScale
+                isTopicVsResource -> springLength * 1.8f * lengthScale
+                else -> springLength * lengthScale
+            }
             
             val displacement = dist - effectiveSpringLength
             val force = displacement * springStrength * edge.weight
@@ -583,9 +594,10 @@ class ForceSimulator(
             
             when (types[i]) {
                 NodeType.TOPIC -> {
-                    fx[i] += dx * 0.15f * speedMultiplier
-                    fy[i] += dy * 0.15f * speedMultiplier
-                    fz[i] += dz * 0.15f * speedMultiplier
+                    val pull = if (depths[i] == 0) 0.15f else 0.02f
+                    fx[i] += dx * pull * speedMultiplier
+                    fy[i] += dy * pull * speedMultiplier
+                    fz[i] += dz * pull * speedMultiplier
                 }
                 NodeType.RESOURCE -> {
                     fx[i] -= dx * 0.02f * speedMultiplier

@@ -259,6 +259,7 @@ fun GrayMatterNavigation(
                                 },
                                 onUpdateOrder = { ids -> viewModel.updateTopicOrder(ids) },
                                 onUpdateTopicColor = { id, color -> viewModel.updateTopicColor(id, color) },
+                                onMoveTopic = { id, parentId -> viewModel.moveTopicToParent(id, parentId) },
                                 librarySearchViewModel = librarySearchViewModel,
                                 onNavigateToResourceDetail = { id, focusId ->
                                     navController.navigate(NavigationDestination.ResourceDetail.buildRoute(id, focusOpinionId = focusId, searchQuery = librarySearchViewModel.searchQuery))
@@ -441,6 +442,15 @@ fun GrayMatterNavigation(
                 resources = resources,
                 referenceSelectorViewModel = referenceSelectorViewModel,
                 topics = topics,
+                onTopicClick = { subtopic ->
+                    navController.navigate(NavigationDestination.TopicDetail.buildRoute(subtopic.id))
+                },
+                onCreateSubtopic = { subtopicName ->
+                    coroutineScope.launch { viewModel.createTopic(subtopicName, parentId = topicId) }
+                },
+                onMoveTopic = { targetTopicId, parentId ->
+                    viewModel.moveTopicToParent(targetTopicId, parentId)
+                },
                 onDeleteResources = { resourceIds ->
                     val entryIds = resourceIds.mapNotNull { resId -> 
                         topicItems.find { entry -> entry.resource.id == resId }?.resourceEntry?.id 
@@ -865,13 +875,20 @@ fun GrayMatterNavigation(
         ) { backStackEntry ->
             val resourceEntryId = backStackEntry.arguments?.getString(NavigationDestination.AddToTopic.ARG_RESOURCE_ENTRY_ID)
             val resourceEntryDetails by viewModel.getResourceEntryDetails(resourceEntryId ?: "").collectAsStateWithLifecycle(initialValue = null)
-            val currentTopicName = resourceEntryDetails?.topic?.name
+            val currentTopic = resourceEntryDetails?.topic
 
             AddToTopicScreen(
                 topics = topics,
-                currentTopicName = currentTopicName,
+                currentTopicName = currentTopic?.name,
+                currentTopicId = currentTopic?.id,
                 onSelectTopic = { topic ->
                     resourceEntryId?.let { homeViewModel.assignTopicToResourceEntry(it, topic.id) }
+                    navController.navigate(NavigationDestination.Home.route) {
+                        popUpTo(NavigationDestination.Home.route)
+                    }
+                },
+                onSelectTopicId = { topicId ->
+                    resourceEntryId?.let { homeViewModel.assignTopicToResourceEntry(it, topicId) }
                     navController.navigate(NavigationDestination.Home.route) {
                         popUpTo(NavigationDestination.Home.route)
                     }
@@ -884,6 +901,12 @@ fun GrayMatterNavigation(
                             popUpTo(NavigationDestination.Home.route)
                         }
                     }
+                },
+                onCreateTopicInParent = { name, parentId ->
+                    viewModel.createTopic(name, parentId = parentId)
+                },
+                onCreateTopicPath = { segments, startParentId ->
+                    viewModel.createOrGetTopicPath(segments, startParentId = startParentId)
                 }
             )
         }

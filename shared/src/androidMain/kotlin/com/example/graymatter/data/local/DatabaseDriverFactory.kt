@@ -50,6 +50,13 @@ actual class DatabaseDriverFactory(
                 // Column already exists — safe to ignore
             }
 
+            // v2.0.5 → nested topics: add 'parentId' column to topicEntity
+            try {
+                db.execSQL("ALTER TABLE topicEntity ADD COLUMN parentId TEXT")
+            } catch (_: Exception) {
+                // Column already exists — safe to ignore
+            }
+
             // v1.8 → v2.0: create tag tables
             db.execSQL("""
                 CREATE TABLE IF NOT EXISTS tagEntity (

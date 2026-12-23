@@ -74,6 +74,7 @@ fun LibraryScreen(
     onViewTopicInRelatrix: (String) -> Unit,
     onUpdateOrder: (List<String>) -> Unit,
     onUpdateTopicColor: (String, String?) -> Unit = { _, _ -> },
+    onMoveTopic: (String, String?) -> Unit = { _, _ -> },
     librarySearchViewModel: LibrarySearchViewModel? = null,
     onNavigateToResourceDetail: (String, String?) -> Unit = { _, _ -> },
     onNavigateToFileViewer: (String, String?) -> Unit = { _, _ -> },
@@ -85,6 +86,7 @@ fun LibraryScreen(
     
     var deletedTopicsInfo by remember { mutableStateOf<List<String>?>(null) }
     var renamingTopic by remember { mutableStateOf<Topic?>(null) }
+    var movingTopic by remember { mutableStateOf<Topic?>(null) }
     
     val selectionMode = selectedTopics.isNotEmpty()
     val haptic = LocalHapticFeedback.current
@@ -102,8 +104,16 @@ fun LibraryScreen(
     val lastSwapTimeMs = remember { mutableStateOf(0L) }
     val gridViewportHeight = remember { mutableStateOf(0f) }
 
+    val allTopicIds = remember(topics) { topics.mapTo(HashSet()) { it.id } }
+    val rootTopics = remember(topics, allTopicIds) {
+        topics.filter { it.parentId == null || it.parentId !in allTopicIds }
+    }
+    val subtopicCountMap = remember(topics) {
+        topics.filter { it.parentId != null }.groupingBy { it.parentId!! }.eachCount()
+    }
+
     val baseTopics = if (searchQuery.isBlank()) {
-        topics
+        rootTopics
     } else {
         topics.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
@@ -484,6 +494,7 @@ fun LibraryScreen(
                                 TopicCard(
                                     topic = topic,
                                     romanNumeral = toRomanNumeral((topicIndexMap[topic.id] ?: 0) + 1),
+                                    subtopicCount = subtopicCountMap[topic.id] ?: 0,
                                     isSelected = selectedTopics.contains(topic.id),
                                     onClick = {
                                         if (selectionMode) {
@@ -502,6 +513,7 @@ fun LibraryScreen(
                                         deletedTopicsInfo = ids
                                     },
                                     onRename = { renamingTopic = topic },
+                                    onMove = { movingTopic = topic },
                                     onExportMarkdown = { onExportTopicMarkdown(topic) },
                                     onExportPdf = { onExportTopicPdf(topic) },
 onColorSelect = { selectedTopicForColor = topic },
@@ -526,6 +538,7 @@ onColorSelect = { selectedTopicForColor = topic },
                                 TopicCard(
                                     topic = topic,
                                     romanNumeral = toRomanNumeral((topicIndexMap[topic.id] ?: 0) + 1),
+                                    subtopicCount = subtopicCountMap[topic.id] ?: 0,
                                     isSelected = selectedTopics.contains(topic.id),
                                     onClick = {
                                         if (selectionMode) {
@@ -544,6 +557,7 @@ onColorSelect = { selectedTopicForColor = topic },
                                         deletedTopicsInfo = ids
                                     },
                                     onRename = { renamingTopic = topic },
+                                    onMove = { movingTopic = topic },
                                     onExportMarkdown = { onExportTopicMarkdown(topic) },
                                     onExportPdf = { onExportTopicPdf(topic) },
 onColorSelect = { selectedTopicForColor = topic },
@@ -633,10 +647,12 @@ onColorSelect = { selectedTopicForColor = topic },
                     TopicCard(
                         topic = topic,
                         romanNumeral = toRomanNumeral((topicIndexMap[topic.id] ?: 0) + 1),
+                        subtopicCount = subtopicCountMap[topic.id] ?: 0,
                         isSelected = false,
                         onClick = {},
                         onDelete = {},
                         onRename = {},
+                        onMove = {},
                         onExportMarkdown = {},
                         onExportPdf = {},
 onColorSelect = { selectedTopicForColor = topic },
@@ -672,6 +688,18 @@ onColorSelect = { selectedTopicForColor = topic },
                 onConfirm = { newName ->
                     onRenameTopic(renamingTopic!!.id, newName)
                     renamingTopic = null
+                }
+            )
+        }
+
+        movingTopic?.let { topicToMove ->
+            com.example.graymatter.android.ui.components.MoveTopicSheet(
+                topicToMove = topicToMove,
+                allTopics = topics,
+                onDismiss = { movingTopic = null },
+                onMoveToParent = { newParentId ->
+                    onMoveTopic(topicToMove.id, newParentId)
+                    movingTopic = null
                 }
             )
         }
@@ -778,10 +806,12 @@ onColorSelect = { selectedTopicForColor = topic },
 private fun TopicCard(
     topic: Topic,
     romanNumeral: String,
+    subtopicCount: Int = 0,
     isSelected: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onRename: () -> Unit,
+    onMove: () -> Unit = {},
     onExportMarkdown: () -> Unit,
     onExportPdf: () -> Unit,
     onColorSelect: () -> Unit,
@@ -872,6 +902,15 @@ private fun TopicCard(
                             )
 
                             DropdownMenuItem(
+                                text = { Text("Move to Topic", color = GrayMatterTheme.colors.textPrimary) },
+                                onClick = {
+                                    showMenu = false
+                                    onMove()
+                                },
+                                leadingIcon = { Icon(Icons.Default.DriveFileMove, null, tint = GrayMatterTheme.colors.primary) }
+                            )
+
+                            DropdownMenuItem(
                                 text = { Text("Export as PDF", color = GrayMatterTheme.colors.textPrimary) },
                                 onClick = {
                                     showMenu = false
@@ -925,8 +964,13 @@ private fun TopicCard(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
                 
+                val countText = if (subtopicCount > 0) {
+                    "$subtopicCount topic${if (subtopicCount == 1) "" else "s"} • ${topic.resourceCount} resources"
+                } else {
+                    "${topic.resourceCount} resources"
+                }
                 Text(
-                    text = "${topic.resourceCount} resources",
+                    text = countText,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Medium
                     ),

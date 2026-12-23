@@ -9,6 +9,7 @@ import com.example.graymatter.data.ResourceEntryRepository
 import com.example.graymatter.data.OpinionRepository
 import com.example.graymatter.domain.Resource
 import com.example.graymatter.domain.ResourceEntryWithDetails
+import com.example.graymatter.domain.ancestorChainOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -43,9 +44,11 @@ class LibraryExportManager(
                     }
                     
                     val markdown = ExportService.exportTopicSummary(topic, detailsList)
-                    val safeTopicName = safeFileName(topic.name ?: "Untitled_Topic_${topic.id}")
-                    
-                    zipOut.putNextEntry(ZipEntry("Topics/$safeTopicName.md"))
+                    val ancestors = topics.ancestorChainOf(topic.id)
+                    val pathSegments = (ancestors + topic).map { safeFileName(it.name.ifBlank { "Untitled_Topic_${it.id}" }) }
+                    val zipPath = "Topics/${pathSegments.joinToString("/")}.md"
+
+                    zipOut.putNextEntry(ZipEntry(zipPath))
                     zipOut.write(markdown.toByteArray())
                     zipOut.closeEntry()
                 }

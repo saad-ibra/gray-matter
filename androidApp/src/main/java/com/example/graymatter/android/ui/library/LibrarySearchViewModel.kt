@@ -31,7 +31,8 @@ sealed class GlobalSearchResult {
     data class TopicResult(
         val topic: Topic,
         override val matchSnippet: String,
-        override val relevanceScore: Int = 100
+        override val relevanceScore: Int = 100,
+        val parentPath: String? = null
     ) : GlobalSearchResult()
 
     data class ResourceResult(
@@ -159,6 +160,7 @@ class LibrarySearchViewModel(
 
             // 1. Search Topics
             val topics = topicRepository.topicsStream.first()
+            val topicMap = topics.associateBy { it.id }
             topics.filter { 
                 it.name.contains(query, ignoreCase = true) ||
                 it.notes?.contains(query, ignoreCase = true) == true
@@ -171,7 +173,16 @@ class LibrarySearchViewModel(
                 val score = if (topic.name.equals(query, ignoreCase = true)) 200
                     else if (topic.name.contains(query, ignoreCase = true)) 150
                     else 100
-                allResults.add(GlobalSearchResult.TopicResult(topic, snippet, score))
+                val parentChain = mutableListOf<String>()
+                var currId = topic.parentId
+                val visited = HashSet<String>()
+                while (currId != null && visited.add(currId)) {
+                    val parent = topicMap[currId] ?: break
+                    parentChain.add(0, parent.name)
+                    currId = parent.parentId
+                }
+                val parentPath = parentChain.takeIf { it.isNotEmpty() }?.joinToString(" › ")
+                allResults.add(GlobalSearchResult.TopicResult(topic, snippet, score, parentPath))
             }
 
             // 2. Search Resources (title + content)

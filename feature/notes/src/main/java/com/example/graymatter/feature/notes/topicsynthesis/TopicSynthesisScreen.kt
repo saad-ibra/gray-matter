@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -31,6 +33,8 @@ import com.example.graymatter.android.ui.theme.GrayMatterTheme
 import com.example.graymatter.domain.Resource
 import com.example.graymatter.domain.ResourceType
 import com.example.graymatter.domain.Topic
+import com.example.graymatter.domain.ancestorChainOf
+import com.example.graymatter.domain.toHierarchicalOrder
 import com.example.graymatter.android.ui.components.MarkdownEditor
 
 /**
@@ -54,6 +58,9 @@ fun TopicSynthesisScreen(
     onLoadLinks: (String) -> kotlinx.coroutines.flow.Flow<List<com.example.graymatter.domain.ReferenceSelectorItem>>,
     referenceSelectorViewModel: com.example.graymatter.viewmodel.ReferenceSelectorViewModel? = null,
     topics: List<Topic> = emptyList(),
+    onTopicClick: (Topic) -> Unit = {},
+    onCreateSubtopic: (String) -> Unit = {},
+    onMoveTopic: (String, String?) -> Unit = { _, _ -> },
     onDeleteResources: (List<String>) -> List<String> = { emptyList() },
     onUndoDeleteResources: (List<String>) -> Unit = {},
     onMoveResources: (List<String>, String) -> Unit = { _, _ -> },
@@ -94,10 +101,20 @@ fun TopicSynthesisScreen(
     }
     
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showCreateSubtopicDialog by remember { mutableStateOf(false) }
+    var newSubtopicName by remember { mutableStateOf("") }
+    var showMoveTopicSheet by remember { mutableStateOf(false) }
+    var showPullTopicSheet by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     val selectedResources = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var showMoveSheet by remember { mutableStateOf(false) }
     var deletedResourcesInfo by remember { mutableStateOf<List<String>?>(null) }
+
+    val subtopics = remember(topics, topic.id) { topics.filter { it.parentId == topic.id } }
+    val ancestorChain = remember(topics, topic.id) { topics.ancestorChainOf(topic.id) }
+    val subtopicCountMap = remember(topics) {
+        topics.filter { it.parentId != null }.groupingBy { it.parentId!! }.eachCount()
+    }
     
     androidx.activity.compose.BackHandler(enabled = selectionMode) {
         selectionMode = false
@@ -232,6 +249,8 @@ fun TopicSynthesisScreen(
                         topicName = topic.name,
                         onBackClick = onBackClick,
                         onRenameClick = { showRenameDialog = true },
+                        onNewSubtopicClick = { showCreateSubtopicDialog = true },
+                        onMoveTopicClick = { showMoveTopicSheet = true },
                         onDeleteClick = { showDeleteConfirm = true },
                         onExportClick = onExport,
                         onExportPdfClick = onExportPdf,
@@ -239,6 +258,41 @@ fun TopicSynthesisScreen(
                         onSortClick = { showSortDialog = true },
                         onSelectResourcesClick = { selectionMode = true }
                     )
+                    if (ancestorChain.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = null,
+                                tint = GrayMatterTheme.colors.neutral500,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            ancestorChain.forEachIndexed { idx, ancestor ->
+                                if (idx > 0) {
+                                    Text(
+                                        text = "›",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GrayMatterTheme.colors.neutral600
+                                    )
+                                }
+                                Text(
+                                    text = ancestor.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = GrayMatterTheme.colors.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onTopicClick(ancestor) }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 
                 LazyColumn(
@@ -252,6 +306,26 @@ fun TopicSynthesisScreen(
                             onClick = { showEditor = true }
                         )
                         Spacer(modifier = Modifier.height(24.dp))
+                    }
+
+                    item {
+                        SubtopicsHeader(
+                            count = subtopics.size,
+                            onAddClick = { showCreateSubtopicDialog = true }
+                        )
+                    }
+
+                    if (subtopics.isNotEmpty()) {
+                        items(subtopics, key = { "subtopic_${it.id}" }) { subtopic ->
+                            SubtopicItem(
+                                topic = subtopic,
+                                subtopicCount = subtopicCountMap[subtopic.id] ?: 0,
+                                onClick = { onTopicClick(subtopic) }
+                            )
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
                     }
 
                     item {
@@ -372,7 +446,7 @@ fun TopicSynthesisScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete Topic", color = GrayMatterTheme.colors.textPrimary) },
-            text = { Text("Are you sure you want to delete this topic? Resources within this topic will not be deleted, but they will be unassigned from this topic.", color = GrayMatterTheme.colors.textSecondary) },
+            text = { Text("Are you sure you want to delete this topic? Any nested topics and resources within it will be moved to Recently Deleted.", color = GrayMatterTheme.colors.textSecondary) },
             containerColor = GrayMatterTheme.colors.neutral800,
             confirmButton = {
                 TextButton(onClick = {
@@ -391,6 +465,9 @@ fun TopicSynthesisScreen(
     }
 
     if (showMoveSheet) {
+        val hierarchicalTargets = remember(topics, topic.id) {
+            topics.toHierarchicalOrder().filter { it.topic.id != topic.id }
+        }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { showMoveSheet = false },
             containerColor = GrayMatterTheme.colors.surface,
@@ -399,24 +476,28 @@ fun TopicSynthesisScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("Move ${selectedResources.size} resources to...", style = MaterialTheme.typography.titleMedium, color = GrayMatterTheme.colors.textPrimary, modifier = Modifier.padding(bottom = 16.dp))
                 LazyColumn {
-                    items(topics) { t ->
-                        if (t.id != topic.id) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onMoveResources(selectedResources.toList(), t.id)
-                                        showMoveSheet = false
-                                        selectionMode = false
-                                        selectedResources.clear()
-                                    }
-                                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Folder, null, tint = GrayMatterTheme.colors.primary, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Text(t.name, style = MaterialTheme.typography.bodyLarge, color = GrayMatterTheme.colors.textPrimary)
-                            }
+                    items(hierarchicalTargets, key = { it.topic.id }) { item ->
+                        val t = item.topic
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onMoveResources(selectedResources.toList(), t.id)
+                                    showMoveSheet = false
+                                    selectionMode = false
+                                    selectedResources.clear()
+                                }
+                                .padding(start = (8 + item.depth * 16).dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (item.depth > 0) Icons.Default.SubdirectoryArrowRight else Icons.Default.Folder,
+                                null,
+                                tint = GrayMatterTheme.colors.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(t.name, style = MaterialTheme.typography.bodyLarge, color = GrayMatterTheme.colors.textPrimary)
                         }
                     }
                 }
@@ -452,6 +533,144 @@ fun TopicSynthesisScreen(
                 }
             )
         }
+
+        if (showCreateSubtopicDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showCreateSubtopicDialog = false
+                    newSubtopicName = ""
+                },
+                title = { Text("Add Subtopic", color = GrayMatterTheme.colors.textPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = newSubtopicName,
+                            onValueChange = { newSubtopicName = it },
+                            label = { Text("Subtopic Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = GrayMatterTheme.colors.textPrimary,
+                                unfocusedTextColor = GrayMatterTheme.colors.textPrimary,
+                                cursorColor = GrayMatterTheme.colors.primary,
+                                focusedBorderColor = GrayMatterTheme.colors.primary,
+                                unfocusedBorderColor = GrayMatterTheme.colors.neutral700
+                            )
+                        )
+                        TextButton(
+                            onClick = {
+                                showCreateSubtopicDialog = false
+                                newSubtopicName = ""
+                                showPullTopicSheet = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.DriveFileMove, null, tint = GrayMatterTheme.colors.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Or move an existing topic here", color = GrayMatterTheme.colors.primary)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (newSubtopicName.isNotBlank()) {
+                                onCreateSubtopic(newSubtopicName.trim())
+                            }
+                            showCreateSubtopicDialog = false
+                            newSubtopicName = ""
+                        }
+                    ) {
+                        Text("Create", color = GrayMatterTheme.colors.primary)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showCreateSubtopicDialog = false
+                        newSubtopicName = ""
+                    }) {
+                        Text("Cancel", color = GrayMatterTheme.colors.neutral500)
+                    }
+                },
+                containerColor = GrayMatterTheme.colors.surface
+            )
+        }
+
+        if (showMoveTopicSheet) {
+            com.example.graymatter.android.ui.components.MoveTopicSheet(
+                topicToMove = topic,
+                allTopics = topics,
+                onDismiss = { showMoveTopicSheet = false },
+                onMoveToParent = { newParentId ->
+                    onMoveTopic(topic.id, newParentId)
+                    showMoveTopicSheet = false
+                }
+            )
+        }
+
+        if (showPullTopicSheet) {
+            val ancestorIds = remember(ancestorChain) { ancestorChain.mapTo(HashSet()) { it.id } }
+            val eligibleTopics = remember(topics, topic.id, ancestorIds) {
+                topics.toHierarchicalOrder().filter { item ->
+                    val candidate = item.topic
+                    candidate.id != topic.id &&
+                        candidate.parentId != topic.id &&
+                        candidate.id !in ancestorIds
+                }
+            }
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showPullTopicSheet = false },
+                containerColor = GrayMatterTheme.colors.surface,
+                scrimColor = Color.Black.copy(alpha = 0.5f)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(20.dp).navigationBarsPadding()) {
+                    Text(
+                        text = "Move existing topic into \"${topic.name}\"",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = GrayMatterTheme.colors.textPrimary,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    if (eligibleTopics.isEmpty()) {
+                        Text(
+                            text = "No eligible topics available to move here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GrayMatterTheme.colors.neutral500,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                            items(eligibleTopics, key = { it.topic.id }) { item ->
+                                val candidate = item.topic
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onMoveTopic(candidate.id, topic.id)
+                                            showPullTopicSheet = false
+                                        }
+                                        .padding(start = (8 + item.depth * 16).dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        if (item.depth > 0) Icons.Default.SubdirectoryArrowRight else Icons.Default.Folder,
+                                        null,
+                                        tint = GrayMatterTheme.colors.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = candidate.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = GrayMatterTheme.colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
     }
 }
 
@@ -461,6 +680,8 @@ private fun TopicHeader(
     topicName: String,
     onBackClick: () -> Unit,
     onRenameClick: () -> Unit,
+    onNewSubtopicClick: () -> Unit = {},
+    onMoveTopicClick: () -> Unit = {},
     onDeleteClick: () -> Unit,
     onExportClick: () -> Unit,
     onExportPdfClick: () -> Unit,
@@ -532,6 +753,24 @@ private fun TopicHeader(
                 )
                 
                 DropdownMenuItem(
+                    text = { Text("New Subtopic", color = GrayMatterTheme.colors.textPrimary) },
+                    onClick = {
+                        showMenu = false
+                        onNewSubtopicClick()
+                    },
+                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, null, tint = GrayMatterTheme.colors.primary) }
+                )
+
+                DropdownMenuItem(
+                    text = { Text("Move Topic", color = GrayMatterTheme.colors.textPrimary) },
+                    onClick = {
+                        showMenu = false
+                        onMoveTopicClick()
+                    },
+                    leadingIcon = { Icon(Icons.Default.DriveFileMove, null, tint = GrayMatterTheme.colors.primary) }
+                )
+
+                DropdownMenuItem(
                     text = { Text("Rename Topic", color = GrayMatterTheme.colors.textPrimary) },
                     onClick = {
                         showMenu = false
@@ -578,6 +817,96 @@ private fun TopicHeader(
                     leadingIcon = { Icon(Icons.Default.Delete, null, tint = GrayMatterTheme.colors.error) }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SubtopicsHeader(
+    count: Int,
+    onAddClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "SUBTOPICS ($count)",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+            color = GrayMatterTheme.colors.neutral500
+        )
+        IconButton(onClick = onAddClick) {
+            Icon(Icons.Default.Add, "Add Subtopic", tint = GrayMatterTheme.colors.textPrimary, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SubtopicItem(
+    topic: Topic,
+    subtopicCount: Int,
+    onClick: () -> Unit
+) {
+    val accentColor = remember(topic.color) {
+        if (!topic.color.isNullOrEmpty()) {
+            try { Color(android.graphics.Color.parseColor(topic.color)) } catch (_: Exception) { null }
+        } else null
+    }
+    val subtitleText = if (subtopicCount > 0) {
+        "$subtopicCount topic${if (subtopicCount == 1) "" else "s"} • ${topic.resourceCount} resources"
+    } else {
+        "${topic.resourceCount} resources"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(GrayMatterTheme.colors.surface)
+            .border(1.dp, GrayMatterTheme.colors.neutral800, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background((accentColor ?: GrayMatterTheme.colors.primary).copy(alpha = 0.14f))
+                    .border(1.dp, (accentColor ?: GrayMatterTheme.colors.neutral700).copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = accentColor ?: GrayMatterTheme.colors.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = topic.name,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = GrayMatterTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GrayMatterTheme.colors.neutral500,
+                    maxLines = 1
+                )
+            }
+            Icon(Icons.Default.ChevronRight, null, tint = GrayMatterTheme.colors.neutral700)
         }
     }
 }

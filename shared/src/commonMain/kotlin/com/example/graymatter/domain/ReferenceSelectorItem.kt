@@ -15,10 +15,9 @@ sealed class ReferenceSelectorItem {
         val name: String,
         override val isExpanded: Boolean = false,
         override val isChecked: Boolean = false,
-        override val parentContext: String? = null
-    ) : ReferenceSelectorItem() {
-        override val indentLevel = 0
-    }
+        override val parentContext: String? = null,
+        override val indentLevel: Int = 0
+    ) : ReferenceSelectorItem()
 
     data class ResourceItem(
         override val id: String,

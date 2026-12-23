@@ -91,4 +91,15 @@ interface TopicRepository {
      * Update the order of topics.
      */
     suspend fun updateTopicOrder(topicIds: List<String>)
+
+    /**
+     * Move a topic under another parent topic (or null for root level).
+     * Rejects self-parenting or cycles.
+     */
+    suspend fun updateTopicParent(topicId: String, parentId: String?)
+
+    /**
+     * Get all topics including soft-deleted ones (for cascade cleanup).
+     */
+    suspend fun getAllTopicsIncludingDeleted(): List<Topic>
 }

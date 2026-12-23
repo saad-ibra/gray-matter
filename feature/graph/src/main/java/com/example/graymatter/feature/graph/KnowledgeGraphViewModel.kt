@@ -55,19 +55,65 @@ class KnowledgeGraphViewModel(
 
             // 1. Fetch Topics
             val topics = topicRepository.getAllTopics()
+            val topicLookup = topics.associateBy { it.id }
+            val childTopicCounts = topics.filter { it.parentId != null }.groupingBy { it.parentId!! }.eachCount()
+
+            fun computeDepth(topicId: String): Int {
+                var depth = 0
+                var currId = topicLookup[topicId]?.parentId
+                val visited = HashSet<String>()
+                visited.add(topicId)
+                while (currId != null && visited.add(currId)) {
+                    val parent = topicLookup[currId] ?: break
+                    depth++
+                    currId = parent.parentId
+                }
+                return depth
+            }
+
             topics.forEach { topic ->
+                val depth = computeDepth(topic.id)
+                val parentTopic = topic.parentId?.let { topicLookup[it] }
+                val connections = topic.resourceCount + (childTopicCounts[topic.id] ?: 0)
+                val radius = if (depth == 0) {
+                    30f + (connections * 5f).coerceAtMost(30f)
+                } else {
+                    (27f - (depth - 1) * 3f).coerceAtLeast(22f) + (connections * 3f).coerceAtMost(14f)
+                }
                 val node = GraphNode(
                     id = topic.id,
                     type = NodeType.TOPIC,
                     label = topic.name,
-                    radius = 30f + (topic.resourceCount * 5f).coerceAtMost(30f), // Scale by connections
-                    color = topic.color
+                    radius = radius,
+                    color = topic.color,
+                    parentTopicId = parentTopic?.id,
+                    parentTopicLabel = parentTopic?.name,
+                    depth = depth
                 )
                 oldNodesMap[node.id]?.let { old ->
                     node.x = old.x; node.y = old.y; node.z = old.z
                     node.vx = old.vx; node.vy = old.vy; node.vz = old.vz
                 }
                 nodes.add(node)
+            }
+
+            // Edge: Parent Topic -> Child Topic (Hierarchical containment)
+            topics.forEach { topic ->
+                val parentId = topic.parentId ?: return@forEach
+                val parentNode = nodes.find { it.id == parentId }
+                val childNode = nodes.find { it.id == topic.id }
+                if (parentNode != null && childNode != null && parentNode.id != childNode.id &&
+                    existingEdgePairs.add(parentNode.id to childNode.id)
+                ) {
+                    edges.add(
+                        GraphEdge(
+                            id = "topic_parent_${parentNode.id}_${childNode.id}",
+                            source = parentNode,
+                            target = childNode,
+                            weight = 1.6f
+                        )
+                    )
+                }
             }
 
             // 2. Fetch Resources and Items (Resources act as hubs)

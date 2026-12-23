@@ -273,44 +273,61 @@ class TrashViewModel(
      * opinions, resource entries, and the topic record itself.
      */
     private suspend fun cascadeDeleteTopic(topicId: String) {
-        // 1. Get ALL resource entries belonging to this topic (including deleted ones)
-        val topicEntries = resourceEntryRepository.getAllResourceEntriesByTopicId(topicId)
-
-        for (entry in topicEntries) {
-            // 2. Clean up opinion image files and hard delete all opinions for this entry
-            val opinions = opinionRepository.getAllOpinionsByItemId(entry.id)
-            for (opinion in opinions) {
-                if (opinion.imagePath != null && opinion.imagePath!!.contains("/files/")) {
-                    val imageFile = java.io.File(opinion.imagePath!!)
-                    if (imageFile.exists()) imageFile.delete()
-                }
-            }
-            opinionRepository.deleteOpinionsByItemId(entry.id)
-
-            // 3. Hard delete all bookmarks and reading data for the associated resource
-            resourceRepository.deleteBookmarksByResourceId(entry.resourceId)
-            resourceRepository.deleteReadingProgress(entry.resourceId)
-            resourceRepository.deleteReadingSettings(entry.resourceId)
-
-            // 4. Delete reference links where this resource is the target
-            referenceLinkRepository.deleteReferenceLinksByTarget(entry.resourceId)
-
-            // 5. Delete physical file if it lives in our private storage
-            val resource = resourceRepository.getResourceById(entry.resourceId)
-            val filePath = resource?.filePath
-            if (filePath != null && filePath.contains("/files/resources/")) {
-                val file = java.io.File(filePath)
-                if (file.exists()) file.delete()
-            }
-
-            // 6. Delete the resource entry record
-            resourceEntryRepository.deleteResourceEntry(entry.id)
-            
-            // 7. Finally, if the resource record itself is now orphan (no other items point to it), 
-            // the cleanOrphanResources call later will handle it.
+        // Collect this topic and all nested descendant topics
+        val allTopics = topicRepository.getAllTopicsIncludingDeleted()
+        val childrenByParent = allTopics.groupBy { it.parentId }
+        val subtreeIds = mutableListOf<String>()
+        val visited = HashSet<String>()
+        val queue = ArrayDeque<String>()
+        queue.add(topicId)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            if (!visited.add(current)) continue
+            subtreeIds.add(current)
+            childrenByParent[current]?.forEach { queue.add(it.id) }
         }
 
-        // 8. Finally delete the topic record itself
+        for (tId in subtreeIds) {
+            // 1. Get ALL resource entries belonging to this topic (including deleted ones)
+            val topicEntries = resourceEntryRepository.getAllResourceEntriesByTopicId(tId)
+
+            for (entry in topicEntries) {
+                // 2. Clean up opinion image files and hard delete all opinions for this entry
+                val opinions = opinionRepository.getAllOpinionsByItemId(entry.id)
+                for (opinion in opinions) {
+                    if (opinion.imagePath != null && opinion.imagePath!!.contains("/files/")) {
+                        val imageFile = java.io.File(opinion.imagePath!!)
+                        if (imageFile.exists()) imageFile.delete()
+                    }
+                }
+                opinionRepository.deleteOpinionsByItemId(entry.id)
+
+                // 3. Hard delete all bookmarks and reading data for the associated resource
+                resourceRepository.deleteBookmarksByResourceId(entry.resourceId)
+                resourceRepository.deleteReadingProgress(entry.resourceId)
+                resourceRepository.deleteReadingSettings(entry.resourceId)
+
+                // 4. Delete reference links where this resource is the target
+                referenceLinkRepository.deleteReferenceLinksByTarget(entry.resourceId)
+
+                // 5. Delete physical file if it lives in our private storage
+                val resource = resourceRepository.getResourceById(entry.resourceId)
+                val filePath = resource?.filePath
+                if (filePath != null && filePath.contains("/files/resources/")) {
+                    val file = java.io.File(filePath)
+                    if (file.exists()) file.delete()
+                }
+
+                // 6. Delete the resource entry record
+                resourceEntryRepository.deleteResourceEntry(entry.id)
+            }
+
+            // Delete reference links involving this topic
+            referenceLinkRepository.deleteReferenceLinksBySource(tId)
+            referenceLinkRepository.deleteReferenceLinksByTarget(tId)
+        }
+
+        // 8. Delete the topic subtree itself
         topicRepository.deleteTopic(topicId)
 
         // 9. Run global cleanups to remove orphan resources and dead reference links

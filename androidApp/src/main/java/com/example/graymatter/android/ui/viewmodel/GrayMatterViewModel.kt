@@ -212,9 +212,9 @@ class GrayMatterViewModel(
     }
     
     /**
-     * Creates a new topic.
+     * Creates a new topic, optionally nested inside a parent topic.
      */
-    suspend fun createTopic(name: String): String {
+    suspend fun createTopic(name: String, parentId: String? = null): String {
         val topicId = generateUuid()
         val now = Clock.System.now().toEpochMilliseconds()
         
@@ -223,11 +223,57 @@ class GrayMatterViewModel(
             name = name,
             notes = null,
             resourceCount = 0,
-            updatedAt = now
+            updatedAt = now,
+            parentId = parentId
         )
         topicRepository.saveTopic(topic)
         
         return topicId
+    }
+
+    /**
+     * Moves a topic inside another topic (or to root when parentId is null).
+     */
+    fun moveTopicToParent(topicId: String, parentId: String?) {
+        viewModelScope.launch {
+            topicRepository.updateTopicParent(topicId, parentId)
+        }
+    }
+
+    /**
+     * Resolves or creates a chain of nested topics starting at [startParentId],
+     * reusing existing active topics at each level (case-insensitive match).
+     * Returns the ID of the deepest topic in the path.
+     */
+    suspend fun createOrGetTopicPath(segments: List<String>, startParentId: String? = null): String {
+        val cleanSegments = segments.map { it.trim() }.filter { it.isNotBlank() }
+        require(cleanSegments.isNotEmpty()) { "Topic path cannot be empty" }
+
+        val existingTopics = topicRepository.getAllTopics().toMutableList()
+        var currentParentId = startParentId
+        for (segment in cleanSegments) {
+            val match = existingTopics.firstOrNull {
+                it.parentId == currentParentId && it.name.equals(segment, ignoreCase = true)
+            }
+            if (match != null) {
+                currentParentId = match.id
+            } else {
+                val newId = createTopic(segment, parentId = currentParentId)
+                val now = Clock.System.now().toEpochMilliseconds()
+                existingTopics.add(
+                    Topic(
+                        id = newId,
+                        name = segment,
+                        notes = null,
+                        resourceCount = 0,
+                        updatedAt = now,
+                        parentId = currentParentId
+                    )
+                )
+                currentParentId = newId
+            }
+        }
+        return currentParentId!!
     }
 
     /**

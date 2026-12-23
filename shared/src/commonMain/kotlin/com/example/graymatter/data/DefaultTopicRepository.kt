@@ -38,6 +38,10 @@ class DefaultTopicRepository(
         queries.getAllTopics().executeAsList().map { it.toTopic() }
     }
     
+    override suspend fun getAllTopicsIncludingDeleted(): List<Topic> = withContext(dispatcher) {
+        queries.getAllTopicsIncludingDeleted().executeAsList().map { it.toTopic() }
+    }
+
     override suspend fun saveTopic(topic: Topic) = withContext(dispatcher) {
         queries.insertTopic(
             id = topic.id,
@@ -48,28 +52,78 @@ class DefaultTopicRepository(
             updatedAt = topic.updatedAt,
             isDeleted = if (topic.isDeleted) 1L else 0L,
             deletedAt = topic.deletedAt,
-            color = topic.color
+            color = topic.color,
+            parentId = topic.parentId
         )
+    }
+
+    private fun collectActiveSubtreeIds(rootId: String): List<String> {
+        val result = mutableListOf<String>()
+        val visited = HashSet<String>()
+        val queue = ArrayDeque<String>()
+        queue.add(rootId)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            if (!visited.add(current)) continue
+            result.add(current)
+            val children = queries.getChildTopics(current).executeAsList()
+            children.forEach { queue.add(it.id) }
+        }
+        return result
+    }
+
+    private fun collectAllSubtreeTopics(rootId: String): List<TopicEntity> {
+        val result = mutableListOf<TopicEntity>()
+        val visited = HashSet<String>()
+        val queue = ArrayDeque<String>()
+        val root = queries.getTopicById(rootId).executeAsOneOrNull() ?: return emptyList()
+        visited.add(root.id)
+        result.add(root)
+        queue.add(root.id)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            val children = queries.getAllChildTopics(current).executeAsList()
+            for (child in children) {
+                if (visited.add(child.id)) {
+                    result.add(child)
+                    queue.add(child.id)
+                }
+            }
+        }
+        return result
     }
     
     override suspend fun softDeleteTopic(id: String) = withContext(dispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
+        val subtreeIds = collectActiveSubtreeIds(id)
         queries.transaction {
-            queries.softDeleteTopic(now, id)
-            queries.softDeleteResourceEntriesByTopicId(now, id)
-            queries.softDeleteOpinionsByTopicId(now, id)
-            queries.softDeleteBookmarksByTopicId(now, id)
+            subtreeIds.forEach { topicId ->
+                queries.softDeleteTopic(now, topicId)
+                queries.softDeleteResourceEntriesByTopicId(now, topicId)
+                queries.softDeleteOpinionsByTopicId(now, topicId)
+                queries.softDeleteBookmarksByTopicId(now, topicId)
+            }
         }
     }
 
     override suspend fun undoDeleteTopic(id: String) = withContext(dispatcher) {
         val topic = getTopicById(id) ?: return@withContext
         val deletedAt = topic.deletedAt ?: return@withContext
+        val now = Clock.System.now().toEpochMilliseconds()
+        val parentMissingOrDeleted = topic.parentId != null && (queries.getTopicById(topic.parentId).executeAsOneOrNull()?.isDeleted != 0L)
+        val subtreeTopics = collectAllSubtreeTopics(id)
+            .filter { it.id == id || (it.isDeleted == 1L && it.deletedAt == deletedAt) }
+
         queries.transaction {
-            queries.undoDeleteTopic(id)
-            queries.undoDeleteResourceEntriesByTopicId(id, deletedAt)
-            queries.undoDeleteOpinionsByTopicId(id, deletedAt)
-            queries.undoDeleteBookmarksByTopicId(id, deletedAt)
+            if (parentMissingOrDeleted) {
+                queries.updateTopicParent(null, now, id)
+            }
+            subtreeTopics.forEach { t ->
+                queries.undoDeleteTopic(t.id)
+                queries.undoDeleteResourceEntriesByTopicId(t.id, deletedAt)
+                queries.undoDeleteOpinionsByTopicId(t.id, deletedAt)
+                queries.undoDeleteBookmarksByTopicId(t.id, deletedAt)
+            }
         }
     }
 
@@ -95,13 +149,15 @@ class DefaultTopicRepository(
     }
     
     override suspend fun deleteTopic(id: String) = withContext(dispatcher) {
+        val subtree = collectAllSubtreeTopics(id).asReversed()
         queries.transaction {
-            // Cascade delete child resource entries/resources first
-            val resourceEntries = queries.getResourceEntriesByTopicId(id).executeAsList()
-            resourceEntries.forEach { resourceEntry ->
-                queries.deleteResource(resourceEntry.resourceId) // cascades to ResourceEntry and Opinions
+            subtree.forEach { topic ->
+                val resourceEntries = queries.getAllResourceEntriesByTopicId(topic.id).executeAsList()
+                resourceEntries.forEach { resourceEntry ->
+                    queries.deleteResource(resourceEntry.resourceId) // cascades to ResourceEntry and Opinions
+                }
+                queries.deleteTopic(topic.id)
             }
-            queries.deleteTopic(id)
         }
     }
     
@@ -125,6 +181,20 @@ class DefaultTopicRepository(
             }
         }
     }
+
+    override suspend fun updateTopicParent(topicId: String, parentId: String?) = withContext(dispatcher) {
+        if (topicId == parentId) return@withContext
+        if (parentId != null) {
+            val allTopics = queries.getAllTopicsIncludingDeleted().executeAsList().associateBy { it.id }
+            var curr: String? = parentId
+            val visited = HashSet<String>()
+            while (curr != null && visited.add(curr)) {
+                if (curr == topicId) return@withContext // Prevent cycle
+                curr = allTopics[curr]?.parentId
+            }
+        }
+        queries.updateTopicParent(parentId, Clock.System.now().toEpochMilliseconds(), topicId)
+    }
 }
 
 private fun TopicEntity.toTopic(): Topic = Topic(
@@ -136,5 +206,6 @@ private fun TopicEntity.toTopic(): Topic = Topic(
     updatedAt = updatedAt,
     isDeleted = isDeleted == 1L,
     deletedAt = deletedAt,
-    color = color
+    color = color,
+    parentId = parentId
 )

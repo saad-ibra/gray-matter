@@ -440,16 +440,24 @@ fun KnowledgeGraphScreen(
                 if (!visited.add(node.id)) return
                 ordered.add(node)
                 
-                // Priority sort for children: Resources first, then others
+                // Priority sort for children: Resources first, then subtopics, then others
                 val neighbors = adjList[node.id]?.mapNotNull { id -> visibleNodes.find { it.id == id } }
-                    ?.sortedBy { if (it.type == NodeType.RESOURCE) 0 else 1 }
+                    ?.sortedBy {
+                        when (it.type) {
+                            NodeType.RESOURCE -> 0
+                            NodeType.TOPIC -> 1
+                            else -> 2
+                        }
+                    }
                     
                 neighbors?.forEach { child -> dfs(child) }
             }
 
-            // Start DFS from Topics (roots)
-            val topics = visibleNodes.filter { it.type == NodeType.TOPIC }
-            topics.forEach { dfs(it) }
+            // Start DFS from root Topics first, then any remaining Topics
+            val rootTopics = visibleNodes.filter { it.type == NodeType.TOPIC && it.parentTopicId == null }
+            rootTopics.forEach { dfs(it) }
+            val otherTopics = visibleNodes.filter { it.type == NodeType.TOPIC && it.id !in visited }
+            otherTopics.forEach { dfs(it) }
 
             // Then from any unvisited Resources
             val resources = visibleNodes.filter { it.type == NodeType.RESOURCE }
@@ -748,7 +756,12 @@ fun KnowledgeGraphScreen(
                     val srcEdgeColor = if (isHighlighted) GrayMatterColors.Primary else srcNodeColor.copy(alpha = srcAlpha)
                     val tgtEdgeColor = if (isHighlighted) GrayMatterColors.Primary else tgtNodeColor.copy(alpha = tgtAlpha)
 
-                    val strokeW = if (isHighlighted) 4.5f * scale else 2.0f * scale
+                    val isTopicHierarchyEdge = edge.id.startsWith("topic_parent_")
+                    val strokeW = when {
+                        isHighlighted -> 4.5f * scale
+                        isTopicHierarchyEdge -> 3.0f * scale
+                        else -> 2.0f * scale
+                    }
                     val isExplicit = edge.id.endsWith("_ref")
 
                     val edgeBrush = Brush.linearGradient(
@@ -1352,7 +1365,8 @@ fun KnowledgeGraphScreen(
                         val isResource = node.type == NodeType.RESOURCE
                         val isEntry = !isTopic && !isResource
                         
-                        val topicName = node.parentTopicLabel ?: if (isTopic) node.label else null
+                        val parentTopicName = node.parentTopicLabel
+                        val currentTopicName = if (isTopic) node.label else null
                         val resourceName = node.parentResourceLabel ?: if (isResource) node.label else null
                         val entryType = if (isEntry) node.type.name.lowercase().replaceFirstChar { it.uppercase() } else null
 
@@ -1360,11 +1374,11 @@ fun KnowledgeGraphScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (topicName != null) {
+                            if (parentTopicName != null) {
                                 Text(
-                                    text = stripMarkdown(topicName),
+                                    text = stripMarkdown(parentTopicName),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isTopic) GrayMatterTheme.colors.textPrimary else GrayMatterTheme.colors.textSecondary,
+                                    color = GrayMatterTheme.colors.textSecondary,
                                     modifier = (if (node.parentTopicId != null) Modifier.clickable { onNavigateToTopic(node.parentTopicId!!) } else Modifier).weight(1f, fill = false),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1372,6 +1386,17 @@ fun KnowledgeGraphScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GrayMatterTheme.colors.textTertiary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
+                            }
+
+                            if (currentTopicName != null) {
+                                Text(
+                                    text = stripMarkdown(currentTopicName),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = GrayMatterTheme.colors.textPrimary,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             
                             if (resourceName != null) {
